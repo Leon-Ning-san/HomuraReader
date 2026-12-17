@@ -56,7 +56,7 @@ import kotlin.math.sqrt
 
 private const val SOURCE_ROOT = "homura-native-sources"
 private const val CACHE_ROOT = "homura-native-pages"
-private const val MAX_ENTRIES = 20_000
+private const val MAX_ENTRIES = 120_000
 private const val MAX_PAGE_BYTES = 256L * 1024 * 1024
 private const val MAX_CACHE_FILES = 32
 private const val MAX_CACHE_BYTES = 192L * 1024 * 1024
