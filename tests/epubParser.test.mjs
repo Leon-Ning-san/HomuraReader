@@ -251,6 +251,32 @@ test('图片型 EPUB 按 spine 顺序生成漫画页', async () => {
   }
 });
 
+test('内联 CSS 不会把图片型 EPUB 误判成小说', async () => {
+  const css = '<style>body{margin:0;background:#fff;font-family:sans-serif;line-height:1.6;letter-spacing:0.02em}</style>';
+  const epub = await buildEpub({
+    title: '带样式的漫画样本',
+    items: [
+      xhtmlItem('p1', 'Text/001.xhtml', 'OEBPS/Text/001.xhtml', `${css}<img src="../Images/001.jpg" alt=""/>`),
+      xhtmlItem('p2', 'Text/002.xhtml', 'OEBPS/Text/002.xhtml', `${css}<img src="../Images/002.jpg" alt=""/>`),
+      xhtmlItem('p3', 'Text/003.xhtml', 'OEBPS/Text/003.xhtml', `${css}<img src="../Images/003.jpg" alt=""/>`),
+      imageItem('i1', 'Images/001.jpg', 'OEBPS/Images/001.jpg'),
+      imageItem('i2', 'Images/002.jpg', 'OEBPS/Images/002.jpg'),
+      imageItem('i3', 'Images/003.jpg', 'OEBPS/Images/003.jpg')
+    ]
+  });
+  const book = await parseEpubArchive(
+    await createJsZipEpubArchive(epub.bytes),
+    { id: 'epub-manga-style', fallbackTitle: '文件名' }
+  );
+
+  try {
+    assert.equal(book.type, 'manga');
+    assert.equal(book.pageCount, 3);
+  } finally {
+    releaseBookUrls(book);
+  }
+});
+
 test('小说保留章节、清洗危险 HTML，并解析 ../ 插图路径', async () => {
   const longText = '这是一段足够长的正文。'.repeat(12);
   const epub = await buildEpub({
