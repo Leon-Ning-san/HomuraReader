@@ -29,8 +29,8 @@ interface InternalZipEntry {
   compressed: number;
   uncompressed: number;
 }
-const MAX_ENTRIES = 20_000;
-const MAX_DIRECTORY = 16 * 1024 * 1024;
+const MAX_ENTRIES = 120_000;
+const MAX_DIRECTORY = 64 * 1024 * 1024;
 const MAX_COMPRESSED = 64 * 1024 * 1024;
 const MAX_IMAGE = 256 * 1024 * 1024;
 const MAX_TEXT = 8 * 1024 * 1024;
@@ -73,7 +73,9 @@ export async function openRemoteZip(source: RangeSource): Promise<RemoteZip> {
     if (end < 0) throw fail();
   }
   const footer = view(tail);
-  if (footer.getUint16(end + 4, true) !== 0 || footer.getUint16(end + 6, true) !== 0 || footer.getUint16(end + 8, true) !== footer.getUint16(end + 10, true)) throw fail();
+  // 只校验单卷与条目数一致。部分打包器会把 ZIP64 的「中央目录所在磁盘」写成 0xFFFF，
+  // 这里不据此判死文件；真正的分卷仍由盘号与条目数校验拦下。
+  if (footer.getUint16(end + 4, true) !== 0 || footer.getUint16(end + 8, true) !== footer.getUint16(end + 10, true)) throw fail();
   let count = footer.getUint16(end + 10, true);
   let length = footer.getUint32(end + 12, true);
   let offset = footer.getUint32(end + 16, true);

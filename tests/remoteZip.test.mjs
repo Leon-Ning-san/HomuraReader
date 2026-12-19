@@ -114,3 +114,13 @@ test('单条目仅发 1 次 Range 请求，readTexts 合并连续小文本条目
   await assert.rejects(zip.readTexts(repeated, single.length));
   assert.equal(remote.calls.length, beforeRejected, '重复路径计入正文总量，超限时不发请求');
 });
+
+test('ZIP64 文件把中央目录磁盘号写成 0xFFFF 时仍可读取', async () => {
+  const bytes = await fixture('STORE');
+  const end = bytes.length - 22;
+  const view = new DataView(bytes.buffer);
+  // 单卷压缩包，但模拟打包器把「中央目录所在磁盘」误写成 0xFFFF。
+  view.setUint16(end + 6, 0xffff, true);
+  const zip = await openRemoteZip(source(bytes));
+  assert.equal((await zip.file('第一章.txt').async('text')).length, 300);
+});

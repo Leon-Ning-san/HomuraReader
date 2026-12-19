@@ -22,7 +22,7 @@ use crate::native_reference;
 
 const SOURCE_ROOT: &str = "homura-native-sources";
 const CACHE_ROOT: &str = "homura-native-pages";
-const MAX_ENTRIES: usize = 20_000;
+const MAX_ENTRIES: usize = 120_000;
 const MAX_ARCHIVE_BYTES: u64 = 16 * 1024 * 1024 * 1024;
 const MAX_CENTRAL_DIRECTORY_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_EOCD_SEARCH_BYTES: u64 = 22 + u16::MAX as u64;
@@ -370,7 +370,6 @@ fn parse_central_directory(file: &mut File, file_len: u64) -> Result<CentralDire
         let comment_length = read_u16(&tail, position + 20).unwrap_or(0) as usize;
         if position + 22 + comment_length == tail.len() {
             let disk = read_u16(&tail, position + 4).unwrap_or(0);
-            let central_disk = read_u16(&tail, position + 6).unwrap_or(0);
             let entries_on_disk = read_u16(&tail, position + 8).unwrap_or(0);
             let total_entries = read_u16(&tail, position + 10).unwrap_or(0);
             let central_size = read_u32(&tail, position + 12).unwrap_or(0) as u64;
@@ -431,7 +430,8 @@ fn parse_central_directory(file: &mut File, file_len: u64) -> Result<CentralDire
                 return validate_central_directory(offset, size, entries, file_len);
             }
 
-            if disk != 0 || central_disk != 0 || entries_on_disk != total_entries {
+            // 部分打包器会把「中央目录所在磁盘」写成 0xFFFF；只校验起始盘号与单盘条目数。
+            if disk != 0 || entries_on_disk != total_entries {
                 return Err(unsupported("不支持分卷 ZIP"));
             }
             return validate_central_directory(
