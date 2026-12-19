@@ -50,3 +50,26 @@ test('无图、无正文页或空统计时不误判漫画', () => {
   assert.equal(shouldReadEpubAsManga({}), false);
   assert.equal(shouldReadEpubAsManga(), false);
 });
+
+test('上千话的图片漫画不会因为累计标题字数超过 2000 被判成小说', () => {
+  // 1330 个 XHTML，正文只有话名，累计 13923 字，图片 14833 张。
+  assert.equal(shouldReadEpubAsManga({
+    chapterCount: 1330,
+    textChapterCount: 0,
+    imageHeavyChapterCount: 1330,
+    imageCount: 14833,
+    totalTextLength: 13923,
+    maxChapterTextLength: 16
+  }), true);
+});
+
+test('每章都有实质正文的小说仍按小说解析', () => {
+  assert.equal(shouldReadEpubAsManga({
+    chapterCount: 40,
+    textChapterCount: 40,
+    imageHeavyChapterCount: 18,
+    imageCount: 60,
+    totalTextLength: 120000,
+    maxChapterTextLength: 4000
+  }), false);
+});

@@ -505,6 +505,14 @@ const readerBackLayerActive = computed(() => (!!reader.currentBook && !readerOpe
 const readerErrorBack = createReaderBackExit();
 const readerErrorDismissing = readerErrorBack.dismissing;
 const READER_OPEN_TIMEOUT = 15000;
+// 大体积或上千页的书首次解析和建索引需要更久，给足时间避免误报打开失败。
+const READER_OPEN_TIMEOUT_LARGE = 90000;
+const LARGE_BOOK_BYTES = 256 * 1024 * 1024;
+function readerOpenTimeoutFor(book) {
+  const size = Number(book?.size) || 0;
+  const pages = Number(book?.pageCount) || 0;
+  return size > LARGE_BOOK_BYTES || pages > 1500 ? READER_OPEN_TIMEOUT_LARGE : READER_OPEN_TIMEOUT;
+}
 let loadingGuardTimer;
 let readerOpenController;
 let readerDataReady = false;
@@ -867,7 +875,7 @@ async function loadReaderBook(coverSource, { replaceCurrent = false } = {}) {
   readerPhase.value = 'loading';
   if (resolveBookFormat(book) === 'pdf' && !canUseNativePdf()) preloadPdfjs();
   requestBookCover(book);
-  loadingGuardTimer = window.setTimeout(() => failReaderOpen(), READER_OPEN_TIMEOUT);
+  loadingGuardTimer = window.setTimeout(() => failReaderOpen(), readerOpenTimeoutFor(book));
   try {
     await nextTick();
     if (signal.aborted) return;

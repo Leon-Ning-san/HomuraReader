@@ -532,6 +532,16 @@ function hasPlainImageWrapper(body: HTMLElement | null) {
   return parent === body;
 }
 
+// 纯文本只统计正文：<style>/<script> 的源码文本也会被 textContent 计入，
+// 会让「每页只有几张图 + 一段 CSS」的图片型 EPUB 被误判成小说。
+function extractPlainText(htmlDoc: Document) {
+  const body = htmlDoc.body;
+  if (!body) return '';
+  const clone = body.cloneNode(true) as HTMLElement;
+  clone.querySelectorAll('style, script, noscript, template').forEach(node => node.remove());
+  return (clone.textContent || '').trim();
+}
+
 function extractPageImages(archive: EpubArchive, parser: DOMParser, rawHtml: string, pagePath: string, options: EpubParseOptions = {}) {
   const htmlDoc = parser.parseFromString(expandNonVoidSelfClosingTags(rawHtml), 'text/html');
   const imgs = htmlDoc.querySelectorAll('img, image');
@@ -560,7 +570,7 @@ function extractPageImages(archive: EpubArchive, parser: DOMParser, rawHtml: str
 
   return {
     htmlDoc,
-    plainText: (htmlDoc.body?.textContent || '').trim(),
+    plainText: extractPlainText(htmlDoc),
     imagePaths
   };
 }

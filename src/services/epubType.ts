@@ -30,7 +30,11 @@ export function shouldReadEpubAsManga({
   maxChapterTextLength = 0
 } = {}) {
   if (chapterCount <= 0 || imageHeavyChapterCount <= 0 || imageCount <= 0) return false;
-  if (maxChapterTextLength >= NOVEL_SINGLE_CHAPTER_TEXT_THRESHOLD || totalTextLength >= NOVEL_TOTAL_TEXT_THRESHOLD) {
+  // 全书总字数只有在「平均每章像正文」时才说明是小说。图片型 EPUB 常有上千话，
+  // 每章只有标题十几个字，累计也会超过 2000 字，不能据此判成小说。
+  const averageChapterText = totalTextLength / chapterCount;
+  if (maxChapterTextLength >= NOVEL_SINGLE_CHAPTER_TEXT_THRESHOLD
+    || (totalTextLength >= NOVEL_TOTAL_TEXT_THRESHOLD && averageChapterText >= TEXT_CHAPTER_MIN_LENGTH)) {
     return false;
   }
   // 漫画 EPUB 的 spine 几乎全是零文字图片页；轻小说即使彩插很多，正文页仍占多数。
