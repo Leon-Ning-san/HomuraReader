@@ -580,6 +580,20 @@
       min-width: 0;
       min-height: 0;
       overflow: hidden;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    .reader-page-flow img,
+    .reader-page-flow svg {
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .reader-gesture-layer.is-tts-hover-pointer .reader-page-flow {
+      cursor: pointer;
+    }
+    .reader-gesture-layer.is-image-zoom-cursor .reader-page-flow img,
+    .reader-gesture-layer.is-image-zoom-cursor .reader-page-flow svg {
+      cursor: zoom-in;
     }
     .reader-page-folio {
       flex: 0 0 24px;

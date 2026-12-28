@@ -306,12 +306,13 @@ export function sanitizeEpubCss(cssText: string, depth = 0): string {
 /** Layer 1：Shadow DOM 基础排版兜底（低优先级，允许原书 CSS 自然覆盖）。 */
 export function buildEpubBaseCss(): string {
   return [
-    ':host { display: block; box-sizing: border-box; color: inherit; }',
+    ':host { display: block; box-sizing: border-box; color: inherit; user-select: text; -webkit-user-select: text; }',
     '*, *::before, *::after { box-sizing: border-box; }',
-    '.epub-doc { margin: 0; padding: 0; overflow-wrap: anywhere; }',
+    '.epub-doc { margin: 0; padding: 0; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }',
+    '.epub-doc ::selection { background: color-mix(in oklab, var(--reader-link-color, var(--md-primary, #6750a4)) 26%, transparent); color: inherit; }',
     ':where(.epub-doc a, .epub-doc a:link, .epub-doc a:visited) { color: var(--reader-link-color, var(--md-primary, currentColor)); text-decoration: none; }',
     ':where(.epub-doc a:hover) { text-decoration: underline; text-underline-offset: 2px; }',
-    '.epub-doc img, .epub-doc svg { display: block; max-width: 100%; max-height: var(--reader-flow-height, 100%); height: auto; object-fit: contain; margin-inline: auto; break-inside: avoid; }',
+    '.epub-doc img, .epub-doc svg { display: block; max-width: 100%; max-height: var(--reader-flow-height, 100%); height: auto; object-fit: contain; margin-inline: auto; break-inside: avoid; user-select: none; -webkit-user-select: none; }',
     '.epub-doc figure, .epub-doc table, .epub-doc pre, .epub-doc blockquote { break-inside: avoid; max-width: 100%; }',
     '.epub-doc table { border-collapse: collapse; }',
     '.epub-doc hr { border: 0; border-top: 1px solid currentColor; opacity: 0.25; }'

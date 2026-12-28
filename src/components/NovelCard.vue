@@ -10,7 +10,7 @@
     <div
       v-else
       ref="flowRef"
-      class="reader-page-flow epub-content md-reader-prose"
+      class="reader-page-flow epub-content md-reader-prose select-text"
       :data-chapter-index="page.chapterIndex"
       v-html="page.html"
     ></div>

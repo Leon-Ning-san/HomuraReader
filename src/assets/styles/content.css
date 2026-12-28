@@ -195,6 +195,13 @@
       text-align: justify;
       text-justify: inter-ideograph;
       hanging-punctuation: allow-end;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    .md-reader-prose ::selection,
+    .epub-content ::selection {
+      background: color-mix(in oklab, var(--md-primary) 26%, transparent);
+      color: inherit;
     }
     /* 覆盖 .epub-content p 的 1.75 行高与 0.75em 段距，保证与测量器同源 */
     .md-reader-prose p {
@@ -267,6 +274,8 @@
       max-width: 100%;
       max-height: var(--reader-flow-height, calc(100vh - 192px));
       margin: 0 auto;
+      user-select: none;
+      -webkit-user-select: none;
     }
     .md-reader-prose img {
       display: block;
@@ -274,6 +283,8 @@
       max-height: var(--reader-flow-height, calc(100vh - 192px));
       object-fit: contain;
       margin: 0 auto;
+      user-select: none;
+      -webkit-user-select: none;
     }
     .md-reader-prose a {
       color: var(--md-primary);

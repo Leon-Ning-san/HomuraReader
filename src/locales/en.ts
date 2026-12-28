@@ -1383,6 +1383,8 @@ export default {
   '关闭听书面板': 'Close listening panel',
   '听书控制': 'Playback controls',
   '听书操作': 'Reading aloud actions',
+  '文本操作': 'Text actions',
+  '复制文本': 'Copy text',
   '从此处朗读': 'Read aloud from here',
   '回到朗读位置': 'Return to speaking position',
   '听书设置': 'Listening settings',

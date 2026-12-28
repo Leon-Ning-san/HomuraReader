@@ -1,7 +1,7 @@
 <template>
   <div
     ref="hostRef"
-    class="reader-page-flow epub-shadow-host epub-column-host"
+    class="reader-page-flow epub-shadow-host epub-column-host select-text"
     :data-chapter-index="page.chapterIndex"
     :data-column-index="page.columnIndex ?? 0"
   ></div>

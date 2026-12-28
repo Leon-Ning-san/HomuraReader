@@ -334,6 +334,8 @@ export function hasVisibleCaptureOverlays(stage: HTMLElement): boolean {
   }
   const footnote = document.querySelector('.reader-footnote-popover');
   if (footnote && isElementVisuallyShown(footnote)) return true;
+  const selectionBar = document.querySelector('[data-reader-selection-toolbar]');
+  if (selectionBar && isElementVisuallyShown(selectionBar)) return true;
   const header = stage.querySelector('.reader-running-header');
   if (header && !header.classList.contains('is-hidden') && isElementVisuallyShown(header)) return true;
   const arrows = root.querySelectorAll('.reader-page-arrow');

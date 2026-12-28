@@ -38,7 +38,7 @@
       @pointerdown="onTouchStart"
       @pointerup="onTouchEnd"
       @pointercancel="cancelVerticalGesture"
-      @lostpointercapture="cancelVerticalGesture"
+      @lostpointercapture="onLostVerticalCapture"
       @touchstart.passive="onWebtoonTouchStart"
       @touchmove.passive="onWebtoonTouchMove"
       @touchend.passive="resetWebtoonTouch"
@@ -135,6 +135,7 @@
 
 import { computed, shallowRef, watch, onBeforeUnmount, type PropType } from 'vue';
 import { classifyReaderGesture, readerTapZone } from '../services/readerGestures.ts';
+import { clearReaderSelection, getActiveReaderSelection, isSelectableProseTarget } from '../services/readerSelection.ts';
 import { toast } from '../services/toast.ts';
 import { useReaderStore } from '../stores/reader.ts';
 import { useUiStore } from '../stores/ui.ts';
@@ -265,7 +266,20 @@ function onMouseMove(e: PointerEvent) {
 }
 
 // 条漫保留原生纵向滚动，鼠标按住正文也可上下拖动，短点沿用四分区。
-const tapInfo = { active: false, pointerId: null as number | null, x: 0, y: 0, lastX: 0, lastY: 0, t: 0, maxDistance: 0, scrollTop: 0 };
+const tapInfo = {
+  active: false,
+  pointerId: null as number | null,
+  x: 0,
+  y: 0,
+  lastX: 0,
+  lastY: 0,
+  t: 0,
+  maxDistance: 0,
+  scrollTop: 0,
+  hadSelectionOnDown: false,
+  selectionTextOnDown: '',
+  onSelectableProse: false
+};
 
 const INTERACTIVE_SELECTOR = 'button, input, a, select, textarea, [role="dialog"]';
 
@@ -303,6 +317,7 @@ function onTouchStart(e: PointerEvent) {
   }
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   if (hasInteractiveTarget(e)) return;
+  const isNovel = reader.currentBook?.type !== 'manga';
   tapInfo.active = true;
   tapInfo.pointerId = e.pointerId;
   tapInfo.x = tapInfo.lastX = e.clientX;
@@ -310,6 +325,13 @@ function onTouchStart(e: PointerEvent) {
   tapInfo.t = Date.now();
   tapInfo.maxDistance = 0;
   tapInfo.scrollTop = viewportRef.value!.querySelector('[data-reader-scroll]')?.scrollTop || 0;
+  const selOnDown = isNovel ? getActiveReaderSelection(viewportRef.value) : null;
+  tapInfo.hadSelectionOnDown = selOnDown !== null;
+  tapInfo.selectionTextOnDown = selOnDown?.text ?? '';
+  tapInfo.onSelectableProse = isNovel && isSelectableProseTarget(
+    e.target,
+    typeof e.composedPath === 'function' ? e.composedPath() : undefined
+  );
 }
 
 // 安卓条漫/长卷滚动由原生 touch-pan-y 接管后会触发 pointercancel，这里补一层 passive touch 监听确保滑动必收起工具栏。
@@ -393,7 +415,7 @@ function onViewportPointerMove(e: PointerEvent) {
   if (isAndroid && ui.readerChromeVisible && tapInfo.maxDistance >= 8) {
     ui.hideChrome();
   }
-  if (e.pointerType === 'mouse' && Math.abs(dy) >= 8 && Math.abs(dy) > Math.abs(dx)) {
+  if (e.pointerType === 'mouse' && !tapInfo.onSelectableProse && Math.abs(dy) >= 8 && Math.abs(dy) > Math.abs(dx)) {
     const root = viewportRef.value!.querySelector('[data-reader-scroll]');
     if (root) root.scrollTop = tapInfo.scrollTop - dy;
     e.preventDefault();
@@ -404,9 +426,24 @@ function onViewportPointerMove(e: PointerEvent) {
 function onTouchEnd(e: PointerEvent) {
   if (!tapInfo.active || tapInfo.pointerId !== e.pointerId) return;
   tapInfo.active = false;
+  const hadSelectionOnDown = tapInfo.hadSelectionOnDown;
+  const selectionTextOnDown = tapInfo.selectionTextOnDown;
+  tapInfo.hadSelectionOnDown = false;
+  tapInfo.selectionTextOnDown = '';
+  tapInfo.onSelectableProse = false;
   const bounds = viewportRef.value!.getBoundingClientRect();
   const result = classifyReaderGesture({ dx: e.clientX - tapInfo.x, dy: e.clientY - tapInfo.y, duration: Date.now() - tapInfo.t, maxDistance: tapInfo.maxDistance, width: bounds.width, x: e.clientX - bounds.left });
   if (ui.readerDrawerOpen || result.type === 'cancel') return;
+  if (reader.currentBook?.type !== 'manga') {
+    const selNow = getActiveReaderSelection(viewportRef.value);
+    if (hadSelectionOnDown) {
+      if (!selNow || (result.type === 'tap' && selNow.text === selectionTextOnDown)) {
+        clearReaderSelection(viewportRef.value);
+      }
+      return;
+    }
+    if (selNow) return;
+  }
   if (result.type === 'tap') {
     const target = readerImageAtPoint(viewportRef.value?.querySelector('[data-reader-scroll]'), e.clientX, e.clientY);
     if (target && shouldOpenPreviewOnTap(target, e.clientX, e.clientY, bounds, { vertical: true })) {
@@ -423,6 +460,11 @@ function onTouchEnd(e: PointerEvent) {
   } else {
     ui.toggleChrome();
   }
+}
+
+function onLostVerticalCapture(e: PointerEvent) {
+  if (e.target !== viewportRef.value) return;
+  cancelVerticalGesture();
 }
 
 function cancelVerticalGesture() { tapInfo.active = false; }

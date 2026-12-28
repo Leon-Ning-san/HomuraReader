@@ -164,6 +164,7 @@ export function epubColumnTransform(columnIndex: number, geometry: EpubColumnGeo
 export function buildEpubColumnLayoutCss(geometry: EpubColumnGeometry): string {
   const columnWidth = geometry.vertical ? geometry.height : geometry.width;
   return [
+    ':host { user-select: text; -webkit-user-select: text; }',
     `.epub-viewport { position: relative; width: ${geometry.width}px; height: ${geometry.height}px; overflow: hidden; contain: layout style paint; }`,
     `.epub-columns { width: ${geometry.width}px; height: ${geometry.height}px; column-width: ${columnWidth}px; column-gap: ${geometry.gap}px; column-fill: auto; -webkit-column-width: ${columnWidth}px; -webkit-column-gap: ${geometry.gap}px; }`,
     '.epub-end-sentinel { display: inline-block; width: 0; height: 0; line-height: 0; font-size: 0; overflow: hidden; visibility: hidden; vertical-align: top; }'

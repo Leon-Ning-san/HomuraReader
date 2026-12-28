@@ -47,6 +47,8 @@
         :style="novelContentStyle"
         :class="{ 'bg-[var(--md-reader-paper)]': !hasBackground }"
         class="relative mx-auto border-[0.5px] border-[var(--md-reader-rule)] rounded-[16px] p-5 sm:p-12 space-y-8"
+        @pointerdown="onNovelPointerDown"
+        @pointerup="onNovelPointerUp"
         @contextmenu="onNovelContextMenu"
         @dblclick="onNovelDblClick"
         @pointermove="onNovelPointerMove"
@@ -94,10 +96,15 @@
     <ReaderFooter />
     <TtsContextMenu
       :open="ttsMenu.open"
+      :mode="ttsMenu.mode"
+      :dock-bottom="ttsMenu.dockBottom"
       :x="ttsMenu.x"
       :y="ttsMenu.y"
+      :can-copy="Boolean(ttsMenu.selectedText)"
+      :can-start-tts="ttsMenu.chapterIndex !== null && Boolean(ttsMenu.textPrefix)"
+      @copy="copyFromContextMenu"
       @start="startTtsFromContextMenu"
-      @close="closeTtsContextMenu"
+      @close="handleMenuClose"
     />
   </div>
 </template>
@@ -122,6 +129,9 @@ import { resolveProseStyle } from '../services/readerLayout.ts';
 import { WebtoonPageHeights } from '../services/webtoonPageHeights.ts';
 import { logRuntimeOperation } from '../services/runtimeLogs.ts';
 import { decodeVisibleReaderImages, standaloneCover } from '../services/readerTransition.ts';
+import { isAndroid } from '../services/platform.ts';
+import { clearReaderSelection, computeSelectionMenuPosition, copyTextToClipboard, getActiveReaderSelection, isTouchContextMenuEvent } from '../services/readerSelection.ts';
+import { toast } from '../services/toast.ts';
 import { clearOriginalImageSource, enhanceImageElement, getOriginalImageSource, IMAGE_ENHANCE_ENABLED, restoreOriginalImageElement } from '../services/imageUpscaler.ts';
 import type { TaskPriority } from '../services/priorityQueue.ts';
 import type { Book, ReaderPage } from '../types.ts';
@@ -153,13 +163,28 @@ const theme = useThemeStore();
 const tts = useTtsStore();
 const ui = useUiStore();
 
-const ttsMenu = shallowRef<{ open: boolean; x: number; y: number; chapterIndex: number; textPrefix: string }>({
+const ttsMenu = shallowRef<{
+  open: boolean;
+  mode: 'context' | 'selection';
+  dockBottom: boolean;
+  x: number;
+  y: number;
+  chapterIndex: number | null;
+  textPrefix: string;
+  selectedText: string;
+}>({
   open: false,
+  mode: 'context',
+  dockBottom: false,
   x: 0,
   y: 0,
-  chapterIndex: 0,
-  textPrefix: ''
+  chapterIndex: null,
+  textPrefix: '',
+  selectedText: ''
 });
+let lastContextPointerType: string | null = null;
+let selectingNovelWithMouse = false;
+let selectionSyncRaf = 0;
 const ttsHoverPreview = shallowRef<{ key: string; rects: TtsHoverRect[] }>({ key: '', rects: [] });
 const ttsActiveHighlight = shallowRef<{ key: string; rects: TtsHoverRect[]; immediate: boolean }>({ key: '', rects: [], immediate: false });
 let ttsHoverRaf = 0;
@@ -246,15 +271,137 @@ let lastUserScrollInputAt = 0;
 let activeHighlightEl: Element | null = null;
 let lastHighlightedChapterEl: Element | null = null;
 
-function closeTtsContextMenu() {
-  if (!ttsMenu.value.open) return;
-  ttsMenu.value = { ...ttsMenu.value, open: false };
+function closeTtsContextMenu(clearSelection = false) {
+  if (selectionSyncRaf) {
+    cancelAnimationFrame(selectionSyncRaf);
+    selectionSyncRaf = 0;
+  }
+  if (ttsMenu.value.open) {
+    ttsMenu.value = { ...ttsMenu.value, open: false, selectedText: '' };
+  }
+  if (clearSelection) {
+    clearReaderSelection(novelContent.value);
+  }
+}
+
+function handleMenuClose() {
+  const wasSelection = ttsMenu.value.mode === 'selection';
+  closeTtsContextMenu(wasSelection);
+}
+
+async function copyFromContextMenu() {
+  const text = ttsMenu.value.selectedText || getActiveReaderSelection(novelContent.value)?.text || '';
+  if (!text) {
+    closeTtsContextMenu(true);
+    return;
+  }
+  const ok = await copyTextToClipboard(text);
+  closeTtsContextMenu(true);
+  if (ok) {
+    toast.success(t('已复制到剪贴板'), { id: 'reader-copy-text', duration: 1800 });
+  } else {
+    toast.error(t('复制失败，请重试'), { id: 'reader-copy-text', duration: 2200 });
+  }
 }
 
 function startTtsFromContextMenu() {
   const { chapterIndex, textPrefix } = ttsMenu.value;
-  closeTtsContextMenu();
-  void tts.startFromTextPrefix(chapterIndex, textPrefix);
+  closeTtsContextMenu(true);
+  if (chapterIndex !== null && textPrefix) {
+    void tts.startFromTextPrefix(chapterIndex, textPrefix);
+  }
+}
+
+function syncSelectionMenu() {
+  if (isManga.value || disposed || ui.readerDrawerOpen || ui.imagePreview || ui.footnotePreview) {
+    if (ttsMenu.value.open && ttsMenu.value.mode === 'selection') {
+      closeTtsContextMenu(false);
+    }
+    return;
+  }
+  if (ttsMenu.value.open && ttsMenu.value.mode === 'context') return;
+  if (selectingNovelWithMouse) return;
+
+  const sel = getActiveReaderSelection(novelContent.value);
+  if (!sel) {
+    if (ttsMenu.value.open && ttsMenu.value.mode === 'selection') {
+      closeTtsContextMenu(false);
+    }
+    return;
+  }
+  clearTtsHoverPreview();
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
+  const dockBottom = isAndroid || lastContextPointerType === 'touch' || vw < 900;
+  const canStartTts = sel.chapterIndex !== null && Boolean(sel.textPrefix);
+  if (!dockBottom && sel.rect) {
+    if (sel.rect.bottom < 0 || sel.rect.top > vh) {
+      if (ttsMenu.value.open && ttsMenu.value.mode === 'selection') {
+        closeTtsContextMenu(false);
+      }
+      return;
+    }
+    const pos = computeSelectionMenuPosition(
+      sel.rect,
+      { width: canStartTts ? 236 : 116, height: 44 },
+      { width: vw, height: vh }
+    );
+    ttsMenu.value = {
+      open: true,
+      mode: 'selection',
+      dockBottom: false,
+      x: pos.left,
+      y: pos.top,
+      chapterIndex: sel.chapterIndex,
+      textPrefix: sel.textPrefix,
+      selectedText: sel.text
+    };
+    return;
+  }
+  ttsMenu.value = {
+    open: true,
+    mode: 'selection',
+    dockBottom: true,
+    x: 0,
+    y: 0,
+    chapterIndex: sel.chapterIndex,
+    textPrefix: sel.textPrefix,
+    selectedText: sel.text
+  };
+}
+
+function scheduleSelectionMenuSync() {
+  if (isManga.value || disposed || selectionSyncRaf) return;
+  selectionSyncRaf = requestAnimationFrame(() => {
+    selectionSyncRaf = 0;
+    syncSelectionMenu();
+  });
+}
+
+function onSelectionChange() {
+  if (isManga.value || disposed) return;
+  scheduleSelectionMenuSync();
+}
+
+function onNovelPointerDown(event: PointerEvent) {
+  lastContextPointerType = event.pointerType;
+  if (event.pointerType === 'mouse' && event.button === 0) {
+    selectingNovelWithMouse = true;
+  }
+}
+
+function onNovelPointerUp(event: PointerEvent) {
+  if (event.pointerType === 'mouse' && selectingNovelWithMouse) {
+    selectingNovelWithMouse = false;
+    scheduleSelectionMenuSync();
+  }
+}
+
+function onWindowPointerUp() {
+  if (selectingNovelWithMouse) {
+    selectingNovelWithMouse = false;
+    scheduleSelectionMenuSync();
+  }
 }
 
 function onUserScrollIntent() {
@@ -491,15 +638,27 @@ function onNovelPointerMove(event: PointerEvent) {
 
 function onNovelContextMenu(event: MouseEvent) {
   clearTtsHoverPreview();
+  // 触屏长按放行给浏览器/WebView 原生选字与手柄，同时同步底部操作条
+  if (isTouchContextMenuEvent(event, lastContextPointerType)) {
+    if (ttsMenu.value.open && ttsMenu.value.mode === 'context') {
+      closeTtsContextMenu(false);
+    }
+    scheduleSelectionMenuSync();
+    return;
+  }
+  const sel = getActiveReaderSelection(novelContent.value);
   const hit = resolveNovelTextHitFromEvent(event);
-  if (!hit) return;
+  if (!sel && !hit) return;
   event.preventDefault();
   ttsMenu.value = {
     open: true,
+    mode: 'context',
+    dockBottom: false,
     x: event.clientX,
     y: event.clientY,
-    chapterIndex: hit.chapterIndex,
-    textPrefix: hit.textPrefix
+    chapterIndex: hit?.chapterIndex ?? sel?.chapterIndex ?? null,
+    textPrefix: hit?.textPrefix ?? sel?.textPrefix ?? '',
+    selectedText: sel?.text ?? ''
   };
 }
 
@@ -1258,6 +1417,9 @@ function onScroll() {
     else {
       syncNovelScrollPosition();
       checkTtsFollowPausedByUserScroll();
+      if (ttsMenu.value.open && ttsMenu.value.mode === 'selection' && !ttsMenu.value.dockBottom) {
+        scheduleSelectionMenuSync();
+      }
     }
   });
 }
@@ -1404,6 +1566,10 @@ onMounted(() => {
   scrollRoot.value!.addEventListener('touchmove', onUserScrollIntent, { passive: true });
   scrollRoot.value!.addEventListener('pointerdown', onUserScrollIntent, { passive: true });
   scrollRoot.value!.addEventListener('load', onContentLoad, true);
+  if (!isManga.value) {
+    document.addEventListener('selectionchange', onSelectionChange);
+    window.addEventListener('pointerup', onWindowPointerUp);
+  }
   boundsObserver = new ResizeObserver(() => {
     syncScrollBounds();
     if (isManga.value) {
@@ -1559,9 +1725,12 @@ watch(() => props.opening, opening => {
 });
 
 watch(
-  () => [tts.isActive, tts.bookId, tts.chapterIndex, tts.currentText, tts.settings.preferRubyText, tts.followPaused, ui.readerDrawerOpen, ui.imagePreview],
+  () => [tts.isActive, tts.bookId, tts.chapterIndex, tts.currentText, tts.settings.preferRubyText, tts.followPaused, ui.readerDrawerOpen, ui.imagePreview, ui.footnotePreview],
   () => {
     clearTtsHoverPreview();
+    if (ui.readerDrawerOpen || ui.imagePreview || ui.footnotePreview) {
+      closeTtsContextMenu(true);
+    }
     if (isManga.value) return;
     void nextTick(() => {
       syncPlainNovelTtsHighlight();
@@ -1576,7 +1745,10 @@ watch(
 onBeforeUnmount(() => {
   clearTtsHoverPreview();
   clearTtsActiveHighlight(true);
+  closeTtsContextMenu(true);
   disposed = true;
+  document.removeEventListener('selectionchange', onSelectionChange);
+  window.removeEventListener('pointerup', onWindowPointerUp);
   enhanceGeneration++;
   if (readingOperationTimer) window.clearTimeout(readingOperationTimer);
   boundsObserver?.disconnect();
