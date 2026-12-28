@@ -836,3 +836,107 @@ test('合集内切书在同大类间继承上一本完整排版，跨漫画与�
   assert.equal(reader.layoutConfig.spread, 1);
   assert.equal(reader.layoutConfig.coverOffset, true);
 }));
+
+test('阅读器「恢复默认」套用用户在设置页配置的完整全局默认排版，PDF 仍保持单页保护', () => fixture(async ({ reader, settings, shelf, records }) => {
+  settings.setReaderDefault('fontFamily', 'kai');
+  settings.setReaderDefault('latinFontFamily', 'installed:Georgia');
+  settings.setReaderDefault('fontSize', 26);
+  settings.setReaderDefault('lineHeight', 'loose');
+  settings.setReaderDefault('pageMargin', 'wide');
+  settings.setReaderDefault('spread', 1);
+  settings.setReaderDefault('coverOffset', false);
+  settings.setReaderDefault('followBookLayout', false);
+  settings.setReaderDefault('webtoonFit', 'wide');
+  settings.setDefaultReadingDirection('rtl');
+
+  const novel = {
+    id: 'old-novel',
+    type: 'novel',
+    format: 'epub',
+    chapters: [{ title: '第一章', htmlContent: '<p>测试全局默认值重置。</p>', shadowHtml: '<p>原书排版。</p>' }]
+  };
+  const pdf = {
+    id: 'sample-pdf',
+    type: 'manga',
+    format: 'pdf',
+    pageCount: 2,
+    pageItems: [{ url: 'p1' }, { url: 'p2' }]
+  };
+  setSampleBooks(shelf, [novel, pdf]);
+  shelf.progressMap = {
+    'old-novel': {
+      id: 'old-novel',
+      ratio: 0,
+      layout: {
+        direction: 'ltr',
+        spread: 2,
+        coverOffset: true,
+        fontSize: 16,
+        fontFamily: 'song',
+        latinFontFamily: 'follow',
+        lineHeight: 'tight',
+        pageMargin: 'narrow',
+        verticalText: true,
+        followBookLayout: true,
+        webtoonFit: 'screen'
+      }
+    }
+  };
+
+  assert.equal(await reader.openBook('old-novel'), true);
+  assert.equal(reader.layoutConfig.fontFamily, 'song');
+  assert.equal(reader.layoutConfig.fontSize, 16);
+
+  reader.resetLayoutToDefaults();
+  assert.equal(reader.layoutConfig.fontFamily, 'kai');
+  assert.equal(reader.layoutConfig.latinFontFamily, 'installed:Georgia');
+  assert.equal(reader.layoutConfig.fontSize, 26);
+  assert.equal(reader.layoutConfig.lineHeight, 'loose');
+  assert.equal(reader.layoutConfig.pageMargin, 'wide');
+  assert.equal(reader.layoutConfig.spread, 1);
+  assert.equal(reader.layoutConfig.coverOffset, false);
+  assert.equal(reader.layoutConfig.followBookLayout, false);
+  assert.equal(reader.layoutConfig.verticalText, false);
+  assert.equal(reader.layoutConfig.webtoonFit, 'wide');
+  assert.equal(reader.layoutConfig.direction, 'rtl');
+  reader.closeReader();
+  assert.equal(records.at(-1).layout.fontFamily, 'kai');
+  assert.equal(records.at(-1).layout.latinFontFamily, 'installed:Georgia');
+  assert.equal(records.at(-1).layout.fontSize, 26);
+
+  // 全局改为双页后，PDF 调用 resetLayoutToDefaults 仍保护为单页
+  settings.setReaderDefault('spread', 2);
+  assert.equal(await reader.openBook('sample-pdf'), true);
+  reader.setSpreadCount(2);
+  assert.equal(reader.layoutConfig.spread, 2);
+  reader.resetLayoutToDefaults();
+  assert.equal(reader.layoutConfig.spread, 1);
+}));
+
+test('已有部分排版记录的旧书在打开时，未保存的字体/行距/页边距等字段回退到全局默认排版', () => fixture(async ({ reader, settings, shelf }) => {
+  settings.setReaderDefault('fontFamily', 'round');
+  settings.setReaderDefault('latinFontFamily', 'installed:Inter');
+  settings.setReaderDefault('lineHeight', 'loose');
+  settings.setReaderDefault('pageMargin', 'wide');
+  const partialNovel = {
+    id: 'partial-novel',
+    type: 'novel',
+    format: 'txt',
+    chapters: [{ title: '第一章', htmlContent: '<p>正文。</p>' }]
+  };
+  setSampleBooks(shelf, [partialNovel]);
+  shelf.progressMap = {
+    'partial-novel': {
+      id: 'partial-novel',
+      ratio: 0,
+      layout: { fontSize: 20 }
+    }
+  };
+
+  assert.equal(await reader.openBook('partial-novel'), true);
+  assert.equal(reader.layoutConfig.fontSize, 20);
+  assert.equal(reader.layoutConfig.fontFamily, 'round');
+  assert.equal(reader.layoutConfig.latinFontFamily, 'installed:Inter');
+  assert.equal(reader.layoutConfig.lineHeight, 'loose');
+  assert.equal(reader.layoutConfig.pageMargin, 'wide');
+}));

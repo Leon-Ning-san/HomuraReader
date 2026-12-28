@@ -638,23 +638,27 @@ export const useReaderStore = defineStore('reader', () => {
 
   // ---- 打开 / 关闭 ----
 
+  function buildDefaultLayoutForBook(book: Book): ReaderLayout {
+    const next: ReaderLayout = { ...settings.readerDefaults } as ReaderLayout;
+    // PDF 版式固定、字号小，双页并排会挤成一团：首次打开默认单页
+    if (book.format === 'pdf') next.spread = 1;
+    if (settings.readerDefaults.directionByBook && !next.verticalText) {
+      next.pagedDirection = defaultReadingDirectionForBook(book);
+      if (next.direction !== 'vertical') next.direction = next.pagedDirection;
+    }
+    if (next.direction !== 'vertical') next.pagedDirection = next.direction;
+    if (!IMAGE_ENHANCE_ENABLED) next.imageEnhance = 'off';
+    return next;
+  }
+
   // 打开书籍时先套用设置页默认值，再用这本书自己的排版记录覆盖
   function applyLayoutForBook(book: Book) {
     const shelf = useShelfStore();
     const rec = shelf.progressMap[book.id];
     const saved = (rec && rec.layout) as ReaderLayout | undefined | null;
-    const next: ReaderLayout = { ...settings.readerDefaults } as ReaderLayout;
-    // PDF 版式固定、字号小，双页并排会挤成一团：首次打开默认单页
-    if (!saved) {
-      if (book.format === 'pdf') next.spread = 1;
-      if (settings.readerDefaults.directionByBook && !next.verticalText) {
-        next.pagedDirection = defaultReadingDirectionForBook(book);
-        if (next.direction !== 'vertical') next.direction = next.pagedDirection;
-      }
-      if (next.direction !== 'vertical') next.pagedDirection = next.direction;
-      return next;
-    }
+    if (!saved) return buildDefaultLayoutForBook(book);
 
+    const next: ReaderLayout = { ...settings.readerDefaults } as ReaderLayout;
     if (LAYOUT_DIRECTIONS.includes(saved.direction)) next.direction = saved.direction;
     if (typeof saved.verticalText === 'boolean') next.verticalText = saved.verticalText;
     if (typeof saved.followBookLayout === 'boolean') next.followBookLayout = saved.followBookLayout;
@@ -666,9 +670,11 @@ export const useReaderStore = defineStore('reader', () => {
     if (saved.latinFontFamily) next.latinFontFamily = resolveLatinFontValue(saved.latinFontFamily);
     if (LINE_HEIGHTS.includes(saved.lineHeight as string)) next.lineHeight = saved.lineHeight;
     if (PAGE_MARGINS.includes(saved.pageMargin as string)) next.pageMargin = saved.pageMargin;
-    next.imageEnhance = IMAGE_ENHANCE_ENABLED && isValidImageEnhanceMode(saved.imageEnhance)
-      ? saved.imageEnhance
-      : 'off';
+    if (IMAGE_ENHANCE_ENABLED && isValidImageEnhanceMode(saved.imageEnhance)) {
+      next.imageEnhance = saved.imageEnhance;
+    } else if (!IMAGE_ENHANCE_ENABLED) {
+      next.imageEnhance = 'off';
+    }
     // 旧版把 comic MOBI 当小说读过，ltr 只是当时的默认值；转成漫画后按书里的方向来。
     if (book.type === 'manga' && book.readingDirection === 'rtl' && next.direction === 'ltr' && rec.type !== 'manga') {
       next.direction = 'rtl';
@@ -1532,6 +1538,34 @@ export const useReaderStore = defineStore('reader', () => {
     touchProgress();
   }
 
+  // 将当前书籍恢复为「设置 → 阅读」中配置的全局默认排版，合并更新避免连续触发多次重排。
+  function resetLayoutToDefaults() {
+    if (!currentBook.value) return;
+    window.clearTimeout(fontPaginationTimer);
+    fontPaginationTimer = 0;
+    const prevDir = layoutConfig.direction;
+    const next = buildDefaultLayoutForBook(currentBook.value);
+    const needsRepaginate = currentBook.value.type !== 'manga' && (
+      prevDir !== next.direction
+      || layoutConfig.verticalText !== next.verticalText
+      || layoutConfig.followBookLayout !== next.followBookLayout
+      || layoutConfig.spread !== next.spread
+      || layoutConfig.fontSize !== next.fontSize
+      || layoutConfig.fontFamily !== next.fontFamily
+      || layoutConfig.latinFontFamily !== next.latinFontFamily
+      || layoutConfig.lineHeight !== next.lineHeight
+      || layoutConfig.pageMargin !== next.pageMargin
+    );
+    Object.assign(layoutConfig, next);
+    if (next.direction === 'rtl') layoutConfig.rtlInvertButtons = true;
+    if (needsRepaginate) {
+      recalculateNovelPaginationAndRender();
+    } else {
+      requestRender('fade');
+    }
+    touchProgress();
+  }
+
   async function setCustomCover(file: File | null) {
     const id = currentBook.value?.id;
     if (!id) return;
@@ -1974,6 +2008,7 @@ export const useReaderStore = defineStore('reader', () => {
     recalculateNovelPaginationAndRender,
     handleViewportChange,
     applyReaderDefaults,
+    resetLayoutToDefaults,
     setDirection,
     setTransitionStyle,
     setSpreadCount,
